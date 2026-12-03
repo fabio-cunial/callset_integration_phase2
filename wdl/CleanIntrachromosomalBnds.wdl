@@ -36,8 +36,8 @@ workflow CleanIntrachromosomalBnds {
     }
     
     output {
-        File fp_truvari_vcf = Impl.fp_truvari_vcf
-        File fp_truvari_tbi = Impl.fp_truvari_tbi
+        File? fp_truvari_vcf = Impl.fp_truvari_vcf
+        File? fp_truvari_tbi = Impl.fp_truvari_tbi
         File? fp_strict_vcf = Impl.fp_strict_vcf
         File? fp_strict_tbi = Impl.fp_strict_tbi
     }
@@ -156,21 +156,32 @@ task Impl {
         MAIN_CHR_LIST="chr1 chr2 chr3 chr4 chr5 chr6 chr7 chr8 chr9 chr10 chr11 chr12 chr13 chr14 chr15 chr16 chr17 chr18 chr19 chr20 chr21 chr22 chrX chrY"
 
         GetIntrachromosomalBnds ~{bnd_bcf} bnd
+        N_BNDS_BEFORE=$(bcftools index --nrecords bnd.vcf.gz)
+        if [ ${N_BNDS_BEFORE} -eq 0 ]; then
+            echo "No BNDs found in input"
+            exit 0
+        fi
         PrepareUltralong ~{ultralong_lenient_bcf} ultralong_lenient
         PrepareUltralong ~{ultralong_stringent_bcf} ultralong_stringent
         PrepareMain ~{main_bcf} ${MIN_SV_LENGTH_MAIN} main
         ${TIME_COMMAND} bcftools concat --threads ${N_THREADS} --allow-overlaps --output-type z --write-index ultralong_lenient.vcf.gz ultralong_stringent.vcf.gz main.vcf.gz --output sv.vcf.gz
         ${TIME_COMMAND} truvari bench --pick multi --refdist ~{max_distance_bp} --bnddist ~{max_distance_bp} --sizemax ${INFINITY} --comp bnd.vcf.gz --base sv.vcf.gz --output ./truvari/
         mv ./truvari/fp.vcf.gz ./fp_truvari.vcf.gz ; tabix -f ./fp_truvari.vcf.gz ; rm -rf ./truvari/
+        N_BNDS_AFTER_TRUVARI=$(bcftools index --nrecords fp_truvari.vcf.gz)
+        PERCENT=$( bc <<< "scale=2; (${N_BNDS_AFTER_TRUVARI}*100)/${N_BNDS_BEFORE}" )
+        echo "Percent of BNDs after truvari matching: ${PERCENT}"
         if [ ~{strict_comparison} -eq 1 ]; then
             ${TIME_COMMAND} java -cp ~{docker_dir} CleanIntrachromosomalBnds bnd.vcf.gz sv.vcf.gz ~{max_distance_bp} | bgzip -c > fp_strict.vcf.gz
             tabix -f fp_strict.vcf.gz
+            N_BNDS_AFTER_STRICT=$(bcftools index --nrecords fp_strict.vcf.gz)
+            PERCENT=$( bc <<< "scale=2; (${N_BNDS_AFTER_STRICT}*100)/${N_BNDS_BEFORE}" )
+            echo "Percent of BNDs after strict matching: ${PERCENT}"
         fi
     >>>
 
     output {
-        File fp_truvari_vcf = "fp_truvari.vcf.gz"
-        File fp_truvari_tbi = "fp_truvari.vcf.gz.tbi"
+        File? fp_truvari_vcf = "fp_truvari.vcf.gz"
+        File? fp_truvari_tbi = "fp_truvari.vcf.gz.tbi"
         File? fp_strict_vcf = "fp_strict.vcf.gz"
         File? fp_strict_tbi = "fp_strict.vcf.gz.tbi"
     }
