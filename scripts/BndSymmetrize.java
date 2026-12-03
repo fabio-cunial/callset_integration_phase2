@@ -17,11 +17,16 @@ import java.util.zip.GZIPInputStream;
 public class BndSymmetrize {
 
     /**
-     * @param args 1: symmetrize also intra-chromosomal BNDs (1=yes).
+     * @param args 
+     * 1: symmetrize also intra-chromosomal BNDs (1=yes);
+     * 2: records that fail symmetrization are always kept; records that are
+     *    symmetrized replace their original record (0), or are added to the
+     *    VCF just after their original record (1).
      */
     public static void main(String[] args) throws IOException {
         final String INPUT_VCF_GZ = args[0];
         final boolean SYMMETRIZE_INTRA_CHROMOSOMAL = Integer.parseInt(args[1])==1;
+        final boolean KEEP_ORIGINAL_RECORDS = Integer.parseInt(args[2])==1;
         
         int nRecordsInput, nRecordsSymmetrized, nRecordsOutput;
         String str;
@@ -39,13 +44,12 @@ public class BndSymmetrize {
                 continue;
             }
             nRecordsInput++;
-            System.out.println(str); nRecordsOutput++;
             tokens=str.split("\t");
             if (symmetrize(tokens,SYMMETRIZE_INTRA_CHROMOSOMAL)) {
-                nRecordsSymmetrized++;
-                System.out.println(String.join("\t",tokens));
-                nRecordsOutput++;
+                if (KEEP_ORIGINAL_RECORDS) { System.out.println(str); nRecordsOutput++; }
+                System.out.println(String.join("\t",tokens)); nRecordsOutput++; nRecordsSymmetrized++;
             }
+            else { System.out.println(str); nRecordsOutput++; }
             str=br.readLine();
         }
         br.close();

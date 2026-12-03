@@ -775,4 +775,9 @@ workflows:
   publish: True
   primaryDescriptorPath: /wdl/InvestigateComplexDuplicationsPrime.wdl
   testParameterFiles:
+- name: CleanIntrachromosomalBnds 
+  subclass: wdl
+  publish: True
+  primaryDescriptorPath: /wdl/CleanIntrachromosomalBnds.wdl
+  testParameterFiles:
 
