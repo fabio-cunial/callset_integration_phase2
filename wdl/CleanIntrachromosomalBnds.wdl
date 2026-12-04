@@ -44,7 +44,15 @@ workflow CleanIntrachromosomalBnds {
     }
 }
 
- 
+
+# Performance on a 2-core, 8GB VM:
+#
+# COMMAND                               CPU%            TIME            RAM
+# bcftools view --drop-genotypes        100%            20m             500M
+# FixUltralongRecords                   
+# bcftools concat                       160%            20s             50M
+# truvari bench                         100%             2m             800M
+# CleanIntrachromosomalBnds             100%             5s             300M
 #
 task Impl {
     input {
@@ -59,7 +67,7 @@ task Impl {
 
         String docker_image
         Int n_cpu = 2
-        Int ram_size_gb = 8
+        Int ram_size_gb = 4
         Int disk_size_gb = 100
     }
     parameter_meta {
@@ -120,13 +128,17 @@ task Impl {
             local OUTPUT_ID=$2
 
             ${TIME_COMMAND} bcftools view --threads ${N_THREADS} --drop-genotypes --output-type v --include 'INFO/SVTYPE!="INS"' ${INPUT_BCF} --output ${OUTPUT_ID}_tmp.vcf
+            date 1>&2
             java -cp ~{docker_dir} FixUltralongRecords ${OUTPUT_ID}_tmp.vcf ~{reference_fai} | bgzip -c > ${OUTPUT_ID}_not_ins.vcf.gz
+            date 1>&2
             rm -f ${OUTPUT_ID}_tmp.vcf ; tabix -f ${OUTPUT_ID}_not_ins.vcf.gz
 
             ${TIME_COMMAND} bcftools view --threads ${N_THREADS} --drop-genotypes --output-type v --include 'INFO/SVTYPE="INS" && INFO/INSDUP=1' ${INPUT_BCF} --output ${OUTPUT_ID}_insdups.vcf
             ${TIME_COMMAND} java -cp ~{docker_dir} UltralongInsdups2Dups ${OUTPUT_ID}_insdups.vcf > ${OUTPUT_ID}_tmp.vcf
             rm -f ${OUTPUT_ID}_insdups.vcf
+            date 1>&2
             java -cp ~{docker_dir} FixUltralongRecords ${OUTPUT_ID}_tmp.vcf ~{reference_fai} | bcftools sort --output-type z --write-index --output ${OUTPUT_ID}_insdups.vcf.gz
+            date 1>&2
             rm -f ${OUTPUT_ID}_tmp.vcf
 
             ${TIME_COMMAND} bcftools concat --allow-overlaps --output-type z ${OUTPUT_ID}_not_ins.vcf.gz ${OUTPUT_ID}_insdups.vcf.gz --output ${OUTPUT_ID}.vcf.gz
@@ -166,7 +178,7 @@ task Impl {
         GetIntrachromosomalBnds ~{bnd_bcf} bnd
         N_BNDS_BEFORE=$(bcftools index --nrecords bnd.vcf.gz)
         if [ ${N_BNDS_BEFORE} -eq 0 ]; then
-            echo "No BNDs found in input"
+            echo "No BNDs found in input" 1>&2
             exit 0
         fi
         PrepareUltralong ~{ultralong_lenient_bcf} ultralong_lenient
@@ -177,13 +189,13 @@ task Impl {
         mv ./truvari/fp.vcf.gz ./fp_truvari.vcf.gz ; tabix -f ./fp_truvari.vcf.gz ; rm -rf ./truvari/
         N_BNDS_AFTER_TRUVARI=$(bcftools index --nrecords fp_truvari.vcf.gz)
         PERCENT=$( bc <<< "scale=2; (${N_BNDS_AFTER_TRUVARI}*100)/${N_BNDS_BEFORE}" )
-        echo "Percent of BNDs after truvari matching: ${PERCENT}"
+        echo "Percent of BNDs after truvari matching: ${PERCENT}" 1>&2
         if [ ~{strict_comparison} -eq 1 ]; then
             ${TIME_COMMAND} java -cp ~{docker_dir} CleanIntrachromosomalBnds bnd.vcf.gz sv.vcf.gz ~{max_distance_bp} | bgzip -c > fp_strict.vcf.gz
             tabix -f fp_strict.vcf.gz
             N_BNDS_AFTER_STRICT=$(bcftools index --nrecords fp_strict.vcf.gz)
             PERCENT=$( bc <<< "scale=2; (${N_BNDS_AFTER_STRICT}*100)/${N_BNDS_BEFORE}" )
-            echo "Percent of BNDs after strict matching: ${PERCENT}"
+            echo "Percent of BNDs after strict matching: ${PERCENT}" 1>&2
         fi
     >>>
 
