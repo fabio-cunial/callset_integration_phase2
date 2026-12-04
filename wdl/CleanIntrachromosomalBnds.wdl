@@ -1,7 +1,8 @@
 version 1.0
 
 
-# 
+# Isolates intra-chromosomal BND records in standard chromosomes, that are not 
+# similar to breakends from simple calls.
 #
 workflow CleanIntrachromosomalBnds {
     input {
@@ -108,7 +109,8 @@ task Impl {
         }
 
 
-        # Removes samples, and creates DUP records for INSDUPs in INS form.
+        # Removes samples, removes INS (since they do not create any new ref-ref
+        # adjacency), and converts INSDUPs in INS form to DUPs.
         #
         # Remark: we need to fix END for `truvari bench` to work on symbolic 
         # records: https://github.com/ACEnglish/truvari/issues/290
@@ -118,23 +120,29 @@ task Impl {
             local OUTPUT_ID=$2
 
             ${TIME_COMMAND} bcftools view --threads ${N_THREADS} --drop-genotypes --output-type v --include 'INFO/SVTYPE!="INS"' ${INPUT_BCF} --output ${OUTPUT_ID}_tmp.vcf
-            java -cp ~{docker_dir} FixUltralongRecords ${OUTPUT_ID}_tmp.vcf ~{reference_fai} | bgzip -c > ${OUTPUT_ID}_all.vcf.gz
-            rm -f ${OUTPUT_ID}_tmp.vcf ; tabix -f ${OUTPUT_ID}_all.vcf.gz
+            java -cp ~{docker_dir} FixUltralongRecords ${OUTPUT_ID}_tmp.vcf ~{reference_fai} | bgzip -c > ${OUTPUT_ID}_not_ins.vcf.gz
+            rm -f ${OUTPUT_ID}_tmp.vcf ; tabix -f ${OUTPUT_ID}_not_ins.vcf.gz
 
             ${TIME_COMMAND} bcftools view --threads ${N_THREADS} --drop-genotypes --output-type v --include 'INFO/SVTYPE="INS" && INFO/INSDUP=1' ${INPUT_BCF} --output ${OUTPUT_ID}_insdups.vcf
             ${TIME_COMMAND} java -cp ~{docker_dir} UltralongInsdups2Dups ${OUTPUT_ID}_insdups.vcf > ${OUTPUT_ID}_tmp.vcf
             rm -f ${OUTPUT_ID}_insdups.vcf
-            java -cp ~{docker_dir} FixUltralongRecords ${OUTPUT_ID}_tmp.vcf ~{reference_fai} | bcftools sort --threads ${N_THREADS} --output-type z --write-index --output ${OUTPUT_ID}_insdups.vcf.gz
+            java -cp ~{docker_dir} FixUltralongRecords ${OUTPUT_ID}_tmp.vcf ~{reference_fai} | bcftools sort --output-type z --write-index --output ${OUTPUT_ID}_insdups.vcf.gz
             rm -f ${OUTPUT_ID}_tmp.vcf
 
-            ${TIME_COMMAND} bcftools concat --allow-overlaps --output-type z ${OUTPUT_ID}_all.vcf.gz ${OUTPUT_ID}_insdups.vcf.gz --output ${OUTPUT_ID}.vcf.gz
-            rm -f ${OUTPUT_ID}_all.vcf.gz* ${OUTPUT_ID}_insdups.vcf.gz*
+            ${TIME_COMMAND} bcftools concat --allow-overlaps --output-type z ${OUTPUT_ID}_not_ins.vcf.gz ${OUTPUT_ID}_insdups.vcf.gz --output ${OUTPUT_ID}.vcf.gz
+            rm -f ${OUTPUT_ID}_not_ins.vcf.gz* ${OUTPUT_ID}_insdups.vcf.gz*
             tabix -f ${OUTPUT_ID}.vcf.gz
             rm -f ${INPUT_BCF}*
         }
 
 
-        # Removes samples, and keeps only long calls
+        # Removes samples, and keeps only long non-INS calls (since INS do not
+        # create any new ref-ref adjacency).
+        #
+        # Remark: some INS may be DUPs, and those would get lost.
+        #
+        # Remark: we don't need to add INFO/END since all REF and ALT are
+        # explicit.
         #
         function PrepareMain() {
             local INPUT_BCF=$1
